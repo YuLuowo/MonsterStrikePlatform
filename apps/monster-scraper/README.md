@@ -12,6 +12,9 @@ pnpm scraper
 pnpm scraper:monsters
 # 等同於
 tsx src/index.ts monster
+
+# 抓取 GameWith 的「絶級クエストの降臨スケジュール」區塊並輸出 JSON
+pnpm scraper:gamewith-schedule
 ```
 
 ## 架構
@@ -25,8 +28,11 @@ src/
     registry.ts           # 爬蟲註冊表，index.ts 依此表決定要跑哪些爬蟲
     monster/
       monster-scraper-pipeline.ts  # 「怪物圖鑑」爬蟲，繼承 WikiAskPipeline
+    gamewith/
+      gamewith-schedule-pipeline.ts # GameWith 首頁降臨排程爬蟲，輸出 JSON
   services/
     http-client.ts        # 通用 HTTP 請求 (含重試/超時)，任何爬蟲皆可共用
+    gamewith-schedule-parser.ts # 解析 GameWith 首頁中目標 schedule 區塊
     wiki-parser.ts         # biligame wiki 常見的頁面解析工具函式
     db-writer.ts           # 怪物資料寫入 DB 的邏輯
     pipeline-context.ts    # 執行期的 log / 統計資訊
@@ -84,3 +90,13 @@ src/
 
 若目標網站不是走 `{{#ask:}}` 分頁查詢的模式，只需直接實作 `ScraperPipeline` 介面
 （`src/core/scraper-pipeline.ts`）即可，不受 `WikiAskPipeline` 的流程限制。
+
+目前新增的 `gamewith-schedule` 就是這種直接抓取頁面 HTML、解析表格後輸出
+`output/gamewith-schedule.json` 的範例。它除了保留原始 `tables`，也會額外輸出可直接
+寫入資料表的 `entries`，每筆包含：
+
+- `questId`：從圖片檔名抓出的關卡角色 id
+- `startAt` / `endAt`：JST 格式的完整時間字串（例如 `2026-07-31T12:00:00+09:00`）
+- `startDate` / `startTime` / `endDate` / `endTime`：方便拆欄儲存
+- `difficulty`：例如 `黎絶`、`轟絶`、`超絶`
+

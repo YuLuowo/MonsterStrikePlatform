@@ -1,0 +1,16 @@
+model Linkup {
+	id Int @id @default(autoincrement())
+
+	name      String?
+	url       String?
+	timeText  String?
+	startAt   DateTime?
+	endAt     DateTime?
+
+	createdAt DateTime @default(now())
+
+	@@index([startAt])
+	@@index([name])
+	@@unique([name, url, startAt, endAt])
+}
+

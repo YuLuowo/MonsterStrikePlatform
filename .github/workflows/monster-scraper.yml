@@ -42,3 +42,9 @@ jobs:
         run: pnpm --filter monster-scraper run scraper:monsters
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Run linkup scraper
+        run: pnpm --filter monster-scraper run scraper:linkup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
