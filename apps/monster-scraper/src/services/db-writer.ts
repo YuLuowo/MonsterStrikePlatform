@@ -1,6 +1,8 @@
 import type { PipelineContext } from "./pipeline-context.js";
 import 'dotenv/config';
 import { prisma } from "@repo/db";
+import type { GameWithScheduleEntry } from "./gamewith-schedule-parser.js";
+import type { LinkupRawData } from "./wiki-parser.js";
 
 export interface MonsterToInsert {
     number: number;
@@ -20,6 +22,31 @@ export interface MonsterToInsert {
     abilities: string[];
     ss: string | null;
 }
+
+export interface QuestToInsert {
+  questId: number;
+  startAt: Date;
+  endAt: Date;
+  difficulty: string;
+}
+
+export interface LinkupToInsert {
+  name: string | null;
+  url: string | null;
+  timeText: string | null;
+  startAt: Date | null;
+  endAt: Date | null;
+}
+
+type QuestDelegate = {
+  deleteMany(): Promise<{ count: number }>;
+  createMany(args: { data: QuestToInsert[] }): Promise<{ count: number }>;
+};
+
+type LinkupDelegate = {
+	deleteMany(): Promise<{ count: number }>;
+	createMany(args: { data: LinkupToInsert[] }): Promise<{ count: number }>;
+};
 
 const BATCH_SIZE = 500;
 
@@ -61,6 +88,83 @@ async function getTraditionalConverter(ctx: PipelineContext): Promise<NameConver
     })();
 
     return converterPromise;
+}
+
+function toDateInChinaTime(year: number, month: number, day: number, hour: number, minute: number): Date {
+  return new Date(`${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00+08:00`);
+}
+
+function parseTimePart(part: string): { hour: number; minute: number } | null {
+  const match = part.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) {
+    return null;
+  }
+
+  return {
+    hour: Number.parseInt(match[1], 10),
+    minute: Number.parseInt(match[2], 10),
+  };
+}
+
+function parseLinkupTimeRange(timeText: string | null): { startAt: Date | null; endAt: Date | null } {
+  if (!timeText) {
+    return { startAt: null, endAt: null };
+  }
+
+  const normalized = timeText.replace(/\s+/g, "").trim();
+  const [startRaw, endRaw] = normalized.split("～");
+  if (!startRaw || !endRaw) {
+    return { startAt: null, endAt: null };
+  }
+
+  const startMatch = startRaw.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日(\d{1,2}:\d{2})$/);
+  if (!startMatch) {
+    return { startAt: null, endAt: null };
+  }
+
+  const startYear = Number.parseInt(startMatch[1], 10);
+  const startMonth = Number.parseInt(startMatch[2], 10);
+  const startDay = Number.parseInt(startMatch[3], 10);
+  const startTime = parseTimePart(startMatch[4]);
+  if (!startTime) {
+    return { startAt: null, endAt: null };
+  }
+
+  let endYear = startYear;
+  let endMonth = startMonth;
+  let endDay = startDay;
+  let endTimePart = "";
+
+  const endFullMatch = endRaw.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日(\d{1,2}:\d{2})$/);
+  if (endFullMatch) {
+    endYear = Number.parseInt(endFullMatch[1], 10);
+    endMonth = Number.parseInt(endFullMatch[2], 10);
+    endDay = Number.parseInt(endFullMatch[3], 10);
+    endTimePart = endFullMatch[4];
+  } else {
+    const endNoYearMatch = endRaw.match(/^(\d{1,2})月(\d{1,2})日(\d{1,2}:\d{2})$/);
+    if (!endNoYearMatch) {
+      return { startAt: null, endAt: null };
+    }
+
+    endMonth = Number.parseInt(endNoYearMatch[1], 10);
+    endDay = Number.parseInt(endNoYearMatch[2], 10);
+    endTimePart = endNoYearMatch[3];
+
+    if (endMonth < startMonth || (endMonth === startMonth && endDay < startDay)) {
+      endYear = startYear + 1;
+    }
+  }
+
+  const endTime = parseTimePart(endTimePart);
+  if (!endTime) {
+    return { startAt: null, endAt: null };
+  }
+
+  return {
+    startAt: toDateInChinaTime(startYear, startMonth, startDay, startTime.hour, startTime.minute),
+    endAt: toDateInChinaTime(endYear, endMonth, endDay, endTime.hour, endTime.minute),
+  };
 }
 
 export async function writeMonstersToDB(
@@ -153,5 +257,119 @@ export async function writeMonstersToDB(
         ctx.stats.totalErrors++;
         throw error;
     }
+}
+
+export async function writeQuestsToDB(
+  entries: GameWithScheduleEntry[],
+  ctx: PipelineContext
+): Promise<void> {
+  try {
+    const questDb = prisma as typeof prisma & { quest: QuestDelegate };
+
+    const uniqueEntries = Array.from(
+      new Map(
+        entries.map((entry) => [
+          `${entry.questId}-${entry.startAt}-${entry.endAt}-${entry.difficulty}`,
+          entry,
+        ])
+      ).values()
+    );
+
+    if (uniqueEntries.length !== entries.length) {
+      ctx.log(`[DB] 發現重複 quest，去重: ${entries.length} -> ${uniqueEntries.length}`);
+    }
+
+    const questIds = [...new Set(uniqueEntries.map((entry) => entry.questId))];
+    const monsterNumbers = await prisma.monsters.findMany({
+      where: { number: { in: questIds } },
+      select: { number: true },
+    });
+    const existingMonsterIds = new Set(monsterNumbers.map((monster) => monster.number));
+    const validEntries = uniqueEntries.filter((entry) => existingMonsterIds.has(entry.questId));
+    const skippedCount = uniqueEntries.length - validEntries.length;
+
+    if (skippedCount > 0) {
+      ctx.log(`[DB] 發現 ${skippedCount} 筆 questId 找不到對應 monster，已略過`);
+    }
+
+    ctx.log("[DB] 清空舊 quest 資料...");
+    const deleted = await questDb.quest.deleteMany();
+    ctx.log(`[DB] 已刪除 ${deleted.count} 條舊 quest`);
+
+    if (validEntries.length === 0) {
+      ctx.log("[DB] 沒有可寫入的 quest 資料");
+      return;
+    }
+
+    const quests: QuestToInsert[] = validEntries.map((entry) => ({
+      questId: entry.questId,
+      startAt: new Date(entry.startAt),
+      endAt: new Date(entry.endAt),
+      difficulty: entry.difficulty ?? "",
+    }));
+
+    ctx.log(`[DB] 開始寫入 ${quests.length} 條 quest 記錄...`);
+    await questDb.quest.createMany({
+      data: quests,
+    });
+
+    ctx.stats.totalProcessed += quests.length;
+    ctx.log(`[DB] 成功寫入 ${quests.length} 條 quest 記錄`);
+  } catch (error) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    ctx.error(`[DB] quest 寫入失敗: ${errorMsg}`);
+    ctx.stats.totalErrors++;
+    throw error;
+  }
+}
+
+export async function writeLinkupsToDB(
+  linkups: LinkupRawData[],
+  ctx: PipelineContext
+): Promise<void> {
+  try {
+    const linkupDb = prisma as typeof prisma & { linkup: LinkupDelegate };
+    const convertName = await getTraditionalConverter(ctx);
+
+    const uniqueLinkups = Array.from(
+      new Map(linkups.map((item) => [`${item.name ?? ""}-${item.url ?? ""}-${item.time ?? ""}`, item])).values()
+    );
+
+    if (uniqueLinkups.length !== linkups.length) {
+      ctx.log(`[DB] 發現重複 linkup，去重: ${linkups.length} -> ${uniqueLinkups.length}`);
+    }
+
+    const data: LinkupToInsert[] = await Promise.all(
+      uniqueLinkups.map(async (item) => {
+        const { startAt, endAt } = parseLinkupTimeRange(item.time);
+        return {
+          name: item.name ? await convertName(item.name) : null,
+          url: item.url,
+          timeText: item.time,
+          startAt,
+          endAt,
+        };
+      })
+    );
+
+    ctx.log("[DB] 清空舊 linkup 資料...");
+    const deleted = await linkupDb.linkup.deleteMany();
+    ctx.log(`[DB] 已刪除 ${deleted.count} 條舊 linkup`);
+
+    if (data.length === 0) {
+      ctx.log("[DB] 沒有可寫入的 linkup 資料");
+      return;
+    }
+
+    ctx.log(`[DB] 開始寫入 ${data.length} 條 linkup 記錄...`);
+    await linkupDb.linkup.createMany({ data });
+    ctx.stats.totalProcessed += data.length;
+    ctx.log(`[DB] 成功寫入 ${data.length} 條 linkup 記錄`);
+  } catch (error) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    ctx.error(`[DB] linkup 寫入失敗: ${errorMsg}`);
+    ctx.stats.totalErrors++;
+    throw error;
+  }
 }
 

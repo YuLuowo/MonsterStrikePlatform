@@ -1,0 +1,17 @@
+model Quest {
+	id Int @id @default(autoincrement())
+
+	questId    Int
+	startAt    DateTime
+	endAt      DateTime
+	difficulty String
+
+	monster    Monsters @relation(fields: [questId], references: [number], onDelete: Cascade)
+
+	createdAt DateTime @default(now())
+
+	@@index([questId])
+	@@index([startAt])
+	@@unique([questId, startAt, endAt, difficulty])
+}
+

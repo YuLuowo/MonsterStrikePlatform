@@ -16,6 +16,7 @@ model Monsters {
 	passive   String[]
 	abilities String[]
 	ss        String?
+	quests    Quest[]
 
 	createdAt DateTime @default(now())
 }

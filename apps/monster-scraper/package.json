@@ -6,6 +6,7 @@
         "scraper": "tsx src/index.ts",
         "scraper:monsters": "tsx src/index.ts monster",
         "scraper:linkup": "tsx src/index.ts linkup",
+        "scraper:gamewith-schedule": "tsx src/index.ts gamewith-schedule",
         "check": "tsc --noEmit"
     },
     "dependencies": {
