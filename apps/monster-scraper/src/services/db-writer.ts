@@ -38,6 +38,16 @@ export interface LinkupToInsert {
   endAt: Date | null;
 }
 
+export interface ExToInsert {
+  monsterNumber: number;
+  category: string;
+}
+
+export interface QuestListToInsert {
+  monsterNumber: number;
+  tier: string; // '1-5' or '6-10'
+}
+
 type QuestDelegate = {
   deleteMany(): Promise<{ count: number }>;
   createMany(args: { data: QuestToInsert[] }): Promise<{ count: number }>;
@@ -373,3 +383,109 @@ export async function writeLinkupsToDB(
   }
 }
 
+export async function writeExToDB(
+  entries: ExToInsert[],
+  ctx: PipelineContext
+): Promise<void> {
+  try {
+    const uniqueEntries = Array.from(
+      new Map(
+        entries.map((entry) => [`${entry.monsterNumber}-${entry.category}`, entry])
+      ).values()
+    );
+
+    if (uniqueEntries.length !== entries.length) {
+      ctx.log(
+        `[DB] 發現重複 ex，去重: ${entries.length} -> ${uniqueEntries.length}`
+      );
+    }
+
+    // 驗證怪物是否存在
+    const monsterNumbers = [...new Set(uniqueEntries.map((entry) => entry.monsterNumber))];
+    const existingMonsters = await prisma.monsters.findMany({
+      where: { number: { in: monsterNumbers } },
+      select: { number: true },
+    });
+    const existingMonsterIds = new Set(existingMonsters.map((monster) => monster.number));
+    const validEntries = uniqueEntries.filter((entry) =>
+      existingMonsterIds.has(entry.monsterNumber)
+    );
+    const skippedCount = uniqueEntries.length - validEntries.length;
+
+    if (skippedCount > 0) {
+      ctx.log(
+        `[DB] 發現 ${skippedCount} 筆 monsterNumber 找不到對應 monster，已略過`
+      );
+    }
+
+    ctx.log("[DB] 清空舊 ex 資料...");
+    await (prisma as any).ex.deleteMany();
+    ctx.log(`[DB] 已刪除舊 ex 記錄`);
+
+    if (validEntries.length === 0) {
+      ctx.log("[DB] 沒有可寫入的 ex 資料");
+      return;
+    }
+
+    ctx.log(`[DB] 開始寫入 ${validEntries.length} 條 ex 記錄...`);
+    await (prisma as any).ex.createMany({
+      data: validEntries,
+    });
+
+    ctx.stats.totalProcessed += validEntries.length;
+    ctx.log(`[DB] 成功寫入 ${validEntries.length} 條 ex 記錄`);
+  } catch (error) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    ctx.error(`[DB] ex 寫入失敗: ${errorMsg}`);
+    ctx.stats.totalErrors++;
+    throw error;
+  }
+}
+
+export async function writeQuestListToDB(
+  items: QuestListToInsert[],
+  ctx: PipelineContext
+): Promise<void> {
+  try {
+    const uniqueItems = Array.from(
+      new Map(items.map((it) => [`${it.monsterNumber}-${it.tier}`, it])).values()
+    );
+
+    if (uniqueItems.length !== items.length) {
+      ctx.log(`[DB] 發現重複 quest-list，去重: ${items.length} -> ${uniqueItems.length}`);
+    }
+
+    // validate monsters exist before deleting and writing
+    const monsterNums = [...new Set(uniqueItems.map((it) => it.monsterNumber))];
+    const existing = await prisma.monsters.findMany({ where: { number: { in: monsterNums } }, select: { number: true } });
+    const existingSet = new Set(existing.map((m) => m.number));
+    const validItems = uniqueItems.filter((it) => existingSet.has(it.monsterNumber));
+    const skipped = uniqueItems.length - validItems.length;
+
+    if (skipped > 0) {
+      ctx.log(`[DB] 有 ${skipped} 筆 quest_list 的 monsterNumber 在 Monsters 表找不到，將略過`);
+    }
+
+    ctx.log("[DB] 清空舊 quest_list 資料...");
+    await (prisma as any).questListItem.deleteMany();
+    ctx.log(`[DB] 已刪除舊 quest_list 記錄`);
+
+    if (validItems.length === 0) {
+      ctx.log("[DB] 沒有可寫入的 quest_list 資料");
+      return;
+    }
+
+    ctx.log(`[DB] 開始寫入 ${validItems.length} 條 quest_list 記錄...`);
+    await (prisma as any).questListItem.createMany({ data: validItems });
+
+    ctx.stats.totalProcessed += validItems.length;
+    ctx.log(`[DB] 成功寫入 ${validItems.length} 條 quest_list 記錄`);
+    return;
+
+  } catch (error) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    ctx.error(`[DB] quest_list 寫入失敗: ${errorMsg}`);
+    ctx.stats.totalErrors++;
+    throw error;
+  }
+}

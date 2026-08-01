@@ -2,6 +2,8 @@ import type { ScraperPipeline } from "@/core/scraper-pipeline.js";
 import { MonsterScraperPipeline } from "./monster/monster-scraper-pipeline.js";
 import { LinkupScraperPipeline } from "./linkup/linkup-scraper-pipeline.js";
 import { GameWithSchedulePipeline } from "./gamewith/gamewith-schedule-pipeline.js";
+import { ExQuestPipeline } from "./gamewith/ex-quest-pipeline.js";
+import { QuestListPipeline } from "./gamewith/quest-list-pipeline.js";
 
 /**
  * 爬蟲註冊表。
@@ -17,6 +19,8 @@ export const pipelineFactories: Record<string, () => ScraperPipeline> = {
     monster: () => new MonsterScraperPipeline(),
     linkup: () => new LinkupScraperPipeline(),
     "gamewith-schedule": () => new GameWithSchedulePipeline(),
+    "ex-quest": () => new ExQuestPipeline(),
+    "quest-list": () => new QuestListPipeline(),
 };
 
 export function getAllPipelineNames(): string[] {

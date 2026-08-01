@@ -1,0 +1,14 @@
+model Ex {
+	id Int @id @default(autoincrement())
+
+	monsterNumber Int
+	category     String // 破界星墓, 天魔的孤城, 禁忌之獄, 超絕/爆絕
+
+	monster Monsters @relation(fields: [monsterNumber], references: [number], onDelete: Cascade)
+
+	createdAt DateTime @default(now())
+
+	@@index([monsterNumber])
+	@@unique([monsterNumber, category])
+}
+

@@ -1,0 +1,13 @@
+model QuestListItem {
+  id Int @id @default(autoincrement())
+
+  monsterNumber Int
+  tier String // "1-5" 或 "6-10"
+
+  monster Monsters @relation(fields: [monsterNumber], references: [number], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([monsterNumber])
+  @@unique([monsterNumber, tier])
+}

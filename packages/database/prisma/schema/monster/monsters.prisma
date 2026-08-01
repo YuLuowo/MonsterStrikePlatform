@@ -17,6 +17,8 @@ model Monsters {
 	abilities String[]
 	ss        String?
 	quests    Quest[]
+	ex        Ex[]
+	questListItems QuestListItem[]
 
 	createdAt DateTime @default(now())
 }
