@@ -83,6 +83,31 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
+  apps/monster-scraper-v2:
+    dependencies:
+      '@repo/db':
+        specifier: workspace:*
+        version: link:../../packages/database
+      cheerio:
+        specifier: ^1.0.0-rc.12
+        version: 1.2.0
+      dotenv:
+        specifier: ^17.4.2
+        version: 17.4.2
+      opencc:
+        specifier: ^1.1.5
+        version: 1.4.0
+    devDependencies:
+      '@types/node':
+        specifier: ^25.9.1
+        version: 25.9.4
+      tsx:
+        specifier: ^4.22.3
+        version: 4.22.5
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
   apps/web:
     dependencies:
       '@base-ui/react':
@@ -7182,7 +7207,7 @@ snapshots:
 
   '@types/cheerio@0.22.35':
     dependencies:
-      '@types/node': 25.9.4
+      '@types/node': 26.1.0
 
   '@types/estree@1.0.9': {}
 
@@ -7208,7 +7233,7 @@ snapshots:
 
   '@types/pg@8.20.0':
     dependencies:
-      '@types/node': 25.9.4
+      '@types/node': 26.1.0
       pg-protocol: 1.15.0
       pg-types: 2.2.0
 

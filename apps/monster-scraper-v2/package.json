@@ -1,0 +1,24 @@
+{
+  "name": "monster-scraper-v2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "scraper": "tsx src/index.ts",
+    "scraper:monsters": "tsx src/index.ts monster",
+    "scraper:gamewith-schedule": "tsx src/index.ts gamewith-schedule",
+    "scraper:ex": "tsx src/index.ts ex-quest",
+    "scraper:quest-list": "tsx src/index.ts quest-list",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@repo/db": "workspace:*",
+    "cheerio": "^1.0.0-rc.12",
+    "dotenv": "^17.4.2",
+    "opencc": "^1.1.5"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.1",
+    "tsx": "^4.22.3",
+    "typescript": "^6.0.3"
+  }
+}
